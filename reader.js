@@ -120,15 +120,11 @@
   pickVoice(); if (synth && synth.onvoiceschanged !== undefined) synth.onvoiceschanged = pickVoice;
 
   // ---------- audio ----------
-  var players = [new Audio(), new Audio()], pc = 0, player = players[0];
-  players.forEach(function (a) { a.preload = 'auto'; });
-  function preloadNext(url) {
-    var other = players[1 - pc];
-    if (other.getAttribute('data-u') === url) return;
-    other.setAttribute('data-u', url); other.src = url;
-    try { other.load(); } catch (e) {}
-  }
-  var cache = new Map();
+  // One player for the whole session. Android Chrome lets a page keep playing in the
+  // background, but refuses to start a *different* media element while hidden, so
+  // switching between two players stalled after the first segment.
+  var player = new Audio(); player.preload = 'auto';
+  var cache = new Map(), ready = new Map();
   function pct() { var n = Math.round((rate - 1) * 100); return (n >= 0 ? '+' : '') + n + '%'; }
   function audioFor(text) {
     var key = CLOUD_VOICES[cvi][0] + '|' + pct() + '|' + text;
@@ -138,26 +134,23 @@
       return fetch(url).then(function (r) {
         if (!r.ok || !/audio/.test(r.headers.get('content-type') || '')) throw new Error('tts ' + r.status);
         return r.blob();
-      }).then(function (b) { return URL.createObjectURL(b); });
+      }).then(function (b) { var u = URL.createObjectURL(b); ready.set(key, u); return u; });
     };
     var pr = get().catch(get);
     pr.catch(function () { cache.delete(key); });
     cache.set(key, pr);
     if (cache.size > 40) {
-      var old = cache.keys().next().value, op = cache.get(old); cache.delete(old);
+      var old = cache.keys().next().value, op = cache.get(old); cache.delete(old); ready.delete(old);
       op.then(function (u) { setTimeout(function () { URL.revokeObjectURL(u); }, 60000); }).catch(function () {});
     }
     return pr;
   }
+  function readyUrl(text) { return ready.get(CLOUD_VOICES[cvi][0] + '|' + pct() + '|' + text); }
   function prefetch() {
     if (!cloud || !ch) return;
     for (var k = 1; k <= 4; k++) {
       var j = idx + k;
-      if (j < ch.items.length) {
-        var pr = audioFor(ch.items[j].t);
-        if (k === 1) pr.then(function (u) { if (!player.paused || loading) preloadNext(u); }).catch(function () {});
-        else pr.catch(function () {});
-      }
+      if (j < ch.items.length) audioFor(ch.items[j].t).catch(function () {});
       else if (nextCh && nextCh.items[j - ch.items.length]) audioFor(nextCh.items[j - ch.items.length].t).catch(function () {});
     }
   }
@@ -181,28 +174,38 @@
     var finish = function () { if (my === token && playing) done(); };
     if (synth) synth.cancel();
     if (!cloud) { player.pause(); deviceSay(text, my, finish); return; }
-    loading = true;
-    audioFor(text).then(function (url) {
+    var start = function (url) {
       loading = false;
       if (my !== token || !playing) return;
       cloudFails = 0;
-      var old = player;
-      if (players[1 - pc].getAttribute('data-u') === url) { pc = 1 - pc; player = players[pc]; }
-      old.onended = old.onerror = null;
-      if (old !== player) old.pause();
       player.onended = finish;
       player.onerror = function () { if (my === token) deviceSay(text, my, finish); };
-      if (player.getAttribute('data-u') !== url) { player.setAttribute('data-u', url); player.src = url; }
-      else { try { player.currentTime = 0; } catch (e) {} }
-      player.playbackRate = 1;
-      var pp = player.play();
-      if (pp) pp.catch(function () { if (my === token) deviceSay(text, my, finish); });
-      sayAt = Date.now();
-    }).catch(function () {
+      if (player.src !== url) player.src = url; else { try { player.currentTime = 0; } catch (e) {} }
+      playNow(my, text, finish);
+    };
+    // Already downloaded: start in the same task as the previous 'ended' event, so the
+    // player never really stops between segments.
+    var u0 = readyUrl(text);
+    if (u0) { start(u0); return; }
+    loading = true;
+    audioFor(text).then(start).catch(function () {
       loading = false;
       if (my !== token || !playing) return;
       if (++cloudFails >= 3) { cloud = false; status('雲端語音連不上，暫時改用手機語音'); }
       deviceSay(text, my, finish);
+    });
+  }
+
+  var retry = null;
+  function playNow(my, text, finish) {
+    sayAt = Date.now();
+    var pp = player.play();
+    if (!pp) return;
+    pp.then(function () { retry = null; }).catch(function () {
+      if (my !== token || !playing) return;
+      // While hidden, don't give up on the cloud voice: keep retrying the same player.
+      if (document.hidden) retry = function () { if (my === token && playing) playNow(my, text, finish); };
+      else deviceSay(text, my, finish);
     });
   }
 
@@ -223,14 +226,20 @@
     if (Date.now() - sayAt < 8000) return false;
     return cloud ? player.paused : !(synth && (synth.speaking || synth.pending));
   }
-  keep.addEventListener('timeupdate', function () { if (stalled()) step(); });
+  var lastKick = 0;
+  keep.addEventListener('timeupdate', function () {
+    if (!playing || Date.now() - lastKick < 2000) return;
+    if (retry) { lastKick = Date.now(); retry(); }
+    else if (stalled()) { lastKick = Date.now(); step(); }
+  });
   function keepAwake() {
     if (navigator.wakeLock && document.visibilityState === 'visible') navigator.wakeLock.request('screen').then(function (w) { wake = w; }).catch(function () {});
   }
   document.addEventListener('visibilitychange', function () {
     if (!playing) return;
     keepAwake();
-    if (document.visibilityState === 'visible' && stalled()) step();
+    if (document.visibilityState !== 'visible') return;
+    if (retry) retry(); else if (stalled()) step();
   });
   function media() {
     var ms = navigator.mediaSession; if (!ms) return;
@@ -244,7 +253,7 @@
     } catch (e) {}
   }
   function pause() {
-    playing = false; token++; if (synth) synth.cancel(); players.forEach(function (a) { a.pause(); }); keep.pause(); playBtn.textContent = '播放'; media();
+    playing = false; token++; if (synth) synth.cancel(); player.pause(); retry = null; keep.pause(); playBtn.textContent = '播放'; media();
     if (wake) wake.release().catch(function () {});
   }
 
