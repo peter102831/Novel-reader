@@ -42,6 +42,7 @@ javascript:(function(){function L(u,f){var s=document.createElement('script');s.
 - 長段落切成最多 300 字，相鄰短段落合併成一次請求，並預先下載 4 段音檔（存成 blob URL）。
 - **只能用一個 Audio 播放器**：曾改成兩個播放器輪流預載，結果在 Android 背景時，一段唸完切到另一個播放器就被擋，要回到前景才會繼續。現在固定用同一個 `player`，下一段已下載好時在 `ended` 事件的同一個 task 裡直接換 src 並播放；如果 `play()` 在背景被拒絕，不會改用手機語音，而是由靜音循環的 `timeupdate`（約每 2 秒）和 `visibilitychange` 重試。真實瀏覽器實測換段間隔約 2～17 毫秒。
 - **網站的彈窗廣告**：廣告程式監聽整個網頁的點擊，原本點朗讀畫面也會觸發彈窗。現在朗讀介面放在同源的 iframe（`#nr-frame`）裡，點擊不會傳到網頁；朗讀畫面開著時也會擋掉 `window.open`。實測：真實點擊開始按鈕後，網頁的 pointerdown/touchstart/mousedown 監聽器一次都沒收到。介面的 DOM 要用 `fdoc` 建立，不能用 `document`。
+- **閱讀進度**：每唸到新的一段就把 `{p 段落, title, at}` 存在小說網站自己的 localStorage（key `nr-progress`，以章節網址為索引，保留最近 60 章，`_last` 是最後聽的章節）。開始畫面會依情況顯示「從上次的地方繼續」「從頭開始」「回到上次聽的章節」（用 fetch 載入該章，不換頁）。底部有「回到目前位置」按鈕。`test/resume.js` 測這些流程。
 - 背景播放：另外循環播放一段幾乎無聲的音檔，讓頁面不被系統暫停；並設定 Media Session，鎖定畫面可以控制播放。
 
 ## 風險與備案

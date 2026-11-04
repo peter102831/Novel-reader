@@ -4,7 +4,7 @@
   "scripts": {
     "build": "terser reader.js -c -m --format ascii_only=true -o reader.core.js",
     "test": "node test/sim.js && node test/sim.js fail",
-    "test:browser": "node test/browser.js"
+    "test:browser": "node test/browser.js && node test/resume.js"
   },
   "devDependencies": {
     "jsdom": "^26.0.0",

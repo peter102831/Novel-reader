@@ -84,8 +84,13 @@
     '#nr-bar{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:8px;padding-bottom:max(8px,env(safe-area-inset-bottom));background:#000;border-top:1px solid #333}' +
     '#nr-bar button{font-size:20px;min-height:58px;border:0;border-radius:10px;background:#333;color:#fff;font-weight:600}' +
     '#nr-bar button.big{background:#ffd75e;color:#000}' +
+    '#nr-bar button[data-a=here]{grid-column:1/-1;min-height:48px;font-size:18px}' +
     '#nr-start{position:absolute;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.85);padding:24px}' +
-    '#nr-start button{width:100%;max-width:420px;min-height:40vh;font-size:40px;font-weight:800;border:0;border-radius:24px;background:#ffd75e;color:#000;line-height:1.4}';
+    '#nr-start .nr-col{width:100%;max-width:420px;display:flex;flex-direction:column;gap:14px}' +
+    '#nr-start button{width:100%;min-height:36vh;font-size:38px;font-weight:800;border:0;border-radius:24px;background:#ffd75e;color:#000;line-height:1.4}' +
+    '#nr-start button small{font-size:22px;font-weight:600}' +
+    '#nr-start button.nr-sub{min-height:0;padding:16px 12px;font-size:24px;background:#333;color:#fff;border:2px solid #ffd75e}' +
+    '#nr-start button.nr-sub small{font-size:18px;color:#ddd}';
 
   // The UI lives in its own iframe: clicks inside it never reach the novel site's
   // page-wide click listeners, which is how its ad scripts open pop-ups.
@@ -101,7 +106,7 @@
     '<button data-a="prev" aria-label="上一段">上一段</button><button data-a="play" class="big" aria-label="播放或暫停">暫停</button>' +
     '<button data-a="next" aria-label="下一段">下一段</button><button data-a="close" aria-label="關閉朗讀">關閉</button>' +
     '<button data-a="slow" aria-label="唸慢一點">慢一點</button><button data-a="fast" aria-label="唸快一點">快一點</button>' +
-    '<button data-a="small" aria-label="字變小">字小</button><button data-a="large" aria-label="字變大">字大</button><button data-a="voice" aria-label="換聲音">換聲音</button></div>';
+    '<button data-a="small" aria-label="字變小">字小</button><button data-a="large" aria-label="字變大">字大</button><button data-a="voice" aria-label="換聲音">換聲音</button><button data-a="here" aria-label="回到正在唸的地方">回到目前位置</button></div>';
   fdoc.body.appendChild(box);
   var top = box.querySelector('#nr-top'), body = box.querySelector('#nr-body'), playBtn = box.querySelector('[data-a=play]');
 
@@ -285,10 +290,22 @@
     if (ps[it.p]) ps[it.p].scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
 
+  // ---------- reading progress (kept in this novel site's own storage) ----------
+  function progress() { try { return JSON.parse(store('nr-progress') || '{}') || {}; } catch (e) { return {}; } }
+  function saveProgress() {
+    if (!ch || !ch.items[idx]) return;
+    var all = progress();
+    all[ch.url] = { p: ch.items[idx].p, n: ch.paras.length, title: ch.title, at: Date.now() };
+    var urls = Object.keys(all).sort(function (a, b) { return all[b].at - all[a].at; });
+    urls.slice(60).forEach(function (u) { delete all[u]; });
+    all._last = ch.url;
+    store('nr-progress', JSON.stringify(all));
+  }
+
   function step() {
     if (!playing) return;
     if (idx >= ch.items.length) return nextChapter();
-    mark();
+    mark(); saveProgress();
     say(ch.items[idx].t, function () { idx++; step(); });
     prefetch();
   }
@@ -318,6 +335,7 @@
   box.querySelector('#nr-bar').onclick = function (e) {
     var a = e.target.getAttribute('data-a'); if (!a) return;
     if (a === 'play') { if (playing) pause(); else go(curP()); }
+    if (a === 'here') { lastMarked = -1; mark(); }
     if (a === 'prev') goItem(idx - 1);
     if (a === 'next') goItem(idx + 1);
     if (a === 'slow' || a === 'fast') { rate = Math.round(Math.max(0.5, Math.min(2, rate + (a === 'fast' ? 0.1 : -0.1))) * 10) / 10; store('nr-rate', rate); status(); if (playing) go(curP()); }
@@ -345,6 +363,34 @@
   if (!ch.paras.length) { top.textContent = '這個頁面找不到小說正文'; return; }
   render(); playBtn.textContent = '播放';
   audioFor(ch.items[0].t).catch(function () {});
-  var startBox = box.querySelector('#nr-start');
-  startBox.querySelector('button').onclick = function () { startBox.remove(); go(0); };
+  var startBox = box.querySelector('#nr-start'), all = progress();
+  var here = all[ch.url], last = all._last && all._last !== ch.url ? all[all._last] : null;
+  function begin(p) { startBox.remove(); go(p); }
+  function btn(html, label, cls, fn) {
+    var b = fdoc.createElement('button'); b.type = 'button'; b.className = cls; b.innerHTML = html; b.setAttribute('aria-label', label);
+    b.onclick = fn; return b;
+  }
+  var main = startBox.querySelector('button'), col = fdoc.createElement('div'); col.className = 'nr-col';
+  startBox.insertBefore(col, main); col.appendChild(main);
+  if (here && here.p > 0 && here.p < ch.paras.length) {
+    var pct0 = Math.round(here.p / ch.paras.length * 100);
+    main.innerHTML = '▶<br>從上次的地方<br>繼續朗讀<br><small>（第 ' + (here.p + 1) + ' 段，約 ' + pct0 + '%）</small>';
+    main.setAttribute('aria-label', '從上次的地方繼續朗讀，第 ' + (here.p + 1) + ' 段');
+    main.onclick = function () { begin(here.p); };
+    col.appendChild(btn('從頭開始', '從這一章的開頭開始', 'nr-sub', function () { begin(0); }));
+  } else {
+    main.onclick = function () { begin(0); };
+  }
+  if (last && last.title) {
+    var lastUrl = all._last;
+    col.appendChild(btn('回到上次聽的章節<br><small>' + last.title.replace(/</g, '&lt;') + '　第 ' + (last.p + 1) + ' 段</small>', '回到上次聽的章節：' + last.title, 'nr-sub', function () {
+      keep.play().catch(function () {});
+      this.textContent = '載入中…'; this.disabled = true;
+      load(lastUrl).then(function (c) {
+        if (!c.items.length) throw new Error('empty');
+        ch = c; idx = 0; lastMarked = -1; render(); begin(last.p);
+      }).catch(function () { status('上次的章節載入失敗'); begin(0); });
+    }));
+  }
+  if (here && here.p > 0) { idx = 0; while (idx < ch.items.length - 1 && ch.items[idx].p2 < here.p) idx++; lastMarked = -1; mark(); }
 })();
