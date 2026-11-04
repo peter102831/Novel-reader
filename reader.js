@@ -84,7 +84,14 @@
     '#nr-bar{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:8px;padding-bottom:max(8px,env(safe-area-inset-bottom));background:#000;border-top:1px solid #333}' +
     '#nr-bar button{font-size:20px;min-height:58px;border:0;border-radius:10px;background:#333;color:#fff;font-weight:600}' +
     '#nr-bar button.big{background:#ffd75e;color:#000}' +
-    '#nr-bar button[data-a=here]{grid-column:1/-1;min-height:48px;font-size:18px}' +
+    '#nr-bar button[data-a=here]{grid-column:span 2;min-height:48px;font-size:18px}' +
+    '#nr-bar button[data-a=read]{min-height:48px;font-size:18px;background:#222;border:2px solid #ffd75e}' +
+    '#nr.m-listen [data-m=read],#nr.m-read [data-m=listen]{display:none}' +
+    '#nr.m-read [data-a=pgup]{order:1}#nr.m-read [data-a=listen]{order:2}#nr.m-read [data-a=pgdn]{order:3}' +
+    '#nr.m-read [data-a=small]{order:4}#nr.m-read [data-a=large]{order:5}#nr.m-read [data-a=close]{order:6}' +
+    '#nr-body p.rd{background:#1d1d1d;box-shadow:inset 6px 0 0 #ffd75e}' +
+    '#nr-body .nr-nextch{display:block;width:100%;margin:8px 0 40px;padding:22px 12px;font-size:26px;font-weight:800;border:0;border-radius:14px;background:#ffd75e;color:#000}' +
+    '#nr-body .nr-nextch:disabled{background:#333;color:#aaa}' +
     '#nr-start{position:absolute;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.85);padding:24px}' +
     '#nr-start .nr-col{width:100%;max-width:420px;display:flex;flex-direction:column;gap:14px}' +
     '#nr-start button{width:100%;min-height:36vh;font-size:38px;font-weight:800;border:0;border-radius:24px;background:#ffd75e;color:#000;line-height:1.4}' +
@@ -103,10 +110,15 @@
   var st = fdoc.createElement('style'); st.textContent = 'html,body{margin:0;height:100%;background:#111}' + css; fdoc.head.appendChild(st);
   var box = fdoc.createElement('div'); box.id = 'nr';
   box.innerHTML = '<div id="nr-start"><button type="button" aria-label="開始朗讀">▶<br>點這裡<br>開始朗讀</button></div><div id="nr-top" aria-live="polite"></div><div id="nr-body"></div><div id="nr-bar">' +
-    '<button data-a="prev" aria-label="上一段">上一段</button><button data-a="play" class="big" aria-label="播放或暫停">暫停</button>' +
-    '<button data-a="next" aria-label="下一段">下一段</button><button data-a="close" aria-label="關閉朗讀">關閉</button>' +
-    '<button data-a="slow" aria-label="唸慢一點">慢一點</button><button data-a="fast" aria-label="唸快一點">快一點</button>' +
-    '<button data-a="small" aria-label="字變小">字小</button><button data-a="large" aria-label="字變大">字大</button><button data-a="voice" aria-label="換聲音">換聲音</button><button data-a="here" aria-label="回到正在唸的地方">回到目前位置</button></div>';
+    '<button data-m="listen" data-a="prev" aria-label="上一段">上一段</button><button data-m="listen" data-a="play" class="big" aria-label="播放或暫停">暫停</button>' +
+    '<button data-m="listen" data-a="next" aria-label="下一段">下一段</button>' +
+    '<button data-m="read" data-a="pgup" aria-label="往上翻一頁">上一頁</button><button data-m="read" data-a="listen" class="big" aria-label="切換到朗讀模式，從畫面中間這段開始唸">朗讀模式</button>' +
+    '<button data-m="read" data-a="pgdn" aria-label="往下翻一頁">下一頁</button>' +
+    '<button data-a="close" aria-label="關閉朗讀">關閉</button>' +
+    '<button data-m="listen" data-a="slow" aria-label="唸慢一點">慢一點</button><button data-m="listen" data-a="fast" aria-label="唸快一點">快一點</button>' +
+    '<button data-a="small" aria-label="字變小">字小</button><button data-a="large" aria-label="字變大">字大</button><button data-m="listen" data-a="voice" aria-label="換聲音">換聲音</button>' +
+    '<button data-m="listen" data-a="here" aria-label="回到正在唸的地方">回到目前位置</button><button data-m="listen" data-a="read" aria-label="切換到閱讀模式，停止朗讀">閱讀模式</button></div>';
+  box.className = 'm-listen';
   fdoc.body.appendChild(box);
   var top = box.querySelector('#nr-top'), body = box.querySelector('#nr-body'), playBtn = box.querySelector('[data-a=play]');
 
@@ -264,7 +276,7 @@
 
   // ---------- reading ----------
   function voiceName() { return cloud ? CLOUD_VOICES[cvi][1] : '手機語音'; }
-  function status(msg) { top.textContent = (ch ? ch.title : '') + '　' + voiceName() + '　語速 ' + rate.toFixed(1) + (msg ? '　' + msg : ''); }
+  function status(msg) { top.textContent = (ch ? ch.title : '') + '　' + (mode === 'read' ? '閱讀模式' : voiceName() + '　語速 ' + rate.toFixed(1)) + (msg ? '　' + msg : ''); }
   function applyFont() { body.style.fontSize = font + 'px'; }
   function curP() { return ch && ch.items[idx] ? ch.items[idx].p : 0; }
 
@@ -272,9 +284,12 @@
     body.innerHTML = '';
     ch.paras.forEach(function (t, i) {
       var p = fdoc.createElement('p'); p.textContent = t;
-      p.onclick = function () { go(i); };
+      p.onclick = function () { if (mode === 'listen') go(i); else { readP = i; cursor(i); saveProgress(i); } };
       body.appendChild(p);
     });
+    var nb = fdoc.createElement('button'); nb.type = 'button'; nb.className = 'nr-nextch';
+    if (ch.next) { nb.textContent = '下一章 ▶'; nb.onclick = function () { toNext(nb); }; } else { nb.textContent = '已經是最後一章'; nb.disabled = true; }
+    body.appendChild(nb);
     body.scrollTop = 0; document.title = ch.title; status(); media();
     try { if (location.origin === new URL(ch.url).origin) history.replaceState(null, '', ch.url); } catch (e) {}
     nextCh = null;
@@ -285,17 +300,17 @@
   var lastMarked = -1;
   function mark() {
     var it = ch.items[idx]; if (!it || idx === lastMarked) return; lastMarked = idx;
-    var ps = body.children;
+    var ps = paras();
     for (var i = 0; i < ps.length; i++) ps[i].className = (i >= it.p && i <= it.p2) ? 'on' : '';
     if (ps[it.p]) ps[it.p].scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
 
   // ---------- reading progress (kept in this novel site's own storage) ----------
   function progress() { try { return JSON.parse(store('nr-progress') || '{}') || {}; } catch (e) { return {}; } }
-  function saveProgress() {
-    if (!ch || !ch.items[idx]) return;
+  function saveProgress(pp) {
+    if (!ch || (pp === undefined && !ch.items[idx])) return;
     var all = progress();
-    all[ch.url] = { p: ch.items[idx].p, n: ch.paras.length, title: ch.title, at: Date.now() };
+    all[ch.url] = { p: pp === undefined ? ch.items[idx].p : pp, n: ch.paras.length, title: ch.title, at: Date.now() };
     var urls = Object.keys(all).sort(function (a, b) { return all[b].at - all[a].at; });
     urls.slice(60).forEach(function (u) { delete all[u]; });
     all._last = ch.url;
@@ -324,6 +339,58 @@
     });
   }
 
+  // ---------- reading mode (look, don't listen) ----------
+  // Both modes share one position: listening -> reading keeps the spoken paragraph as the
+  // reading cursor without moving the page; reading -> listening starts at the cursor.
+  var mode = 'listen', readP = 0, quietUntil = 0, saveT = null;
+  function paras() { return body.querySelectorAll('p'); }
+  function cursor(i, scroll) {
+    var ps = paras();
+    for (var k = 0; k < ps.length; k++) ps[k].classList.toggle('rd', k === i);
+    if (scroll && ps[i]) ps[i].scrollIntoView({ block: 'center' });
+  }
+  function centerP() {
+    var ps = paras(), r = body.getBoundingClientRect(), y = r.top + r.height / 2;
+    for (var k = 0; k < ps.length; k++) if (ps[k].getBoundingClientRect().bottom >= y) return k;
+    return ps.length - 1;
+  }
+  body.addEventListener('scroll', function () {
+    if (mode !== 'read' || Date.now() < quietUntil) return;
+    var k = centerP(); if (k === readP) return;
+    readP = k; cursor(k);
+    clearTimeout(saveT); saveT = setTimeout(function () { saveProgress(readP); }, 800);
+  }, { passive: true });
+  function stopScroll() { var t = body.scrollTop; body.scrollTop = t; quietUntil = Date.now() + 700; }
+  function setMode(m, p) {
+    if (m === 'read') {
+      var rp = p === undefined ? curP() : p;
+      pause(); stopScroll(); mode = 'read'; box.className = 'm-read';
+      paras().forEach(function (x) { x.classList.remove('on'); });
+      readP = rp; cursor(rp, p !== undefined); saveProgress(rp); status();
+    } else {
+      var lp = p === undefined ? readP : p;
+      mode = 'listen'; box.className = 'm-listen';
+      paras().forEach(function (x) { x.classList.remove('rd'); });
+      status(); go(lp);
+    }
+  }
+  function toNext(nb) {
+    if (!nextP) return;
+    nb.textContent = '載入中…'; nb.disabled = true;
+    nextP.then(function (c) {
+      if (!c.items.length) throw new Error('empty');
+      ch = c; idx = 0; lastMarked = -1; render();
+      if (mode === 'listen') go(0); else { readP = 0; cursor(0); saveProgress(0); }
+    }).catch(function () { nb.textContent = '下一章載入失敗，點這裡再試'; nb.disabled = false; nextP = ch.next ? load(ch.next) : null; });
+  }
+  // Keep the same paragraph at the same spot on screen when the font size changes.
+  function keepSpot(fn) {
+    var i = mode === 'read' ? readP : curP(), el = paras()[i];
+    var before = el ? el.getBoundingClientRect().top : 0;
+    fn();
+    if (el) { body.scrollTop += el.getBoundingClientRect().top - before; quietUntil = Date.now() + 300; }
+  }
+
   function go(p) {
     p = Math.max(0, Math.min(p, ch.paras.length - 1));
     idx = 0; while (idx < ch.items.length - 1 && ch.items[idx].p2 < p) idx++;
@@ -336,6 +403,9 @@
     var a = e.target.getAttribute('data-a'); if (!a) return;
     if (a === 'play') { if (playing) pause(); else go(curP()); }
     if (a === 'here') { lastMarked = -1; mark(); }
+    if (a === 'read') { setMode('read'); return; }
+    if (a === 'listen') { setMode('listen'); return; }
+    if (a === 'pgup' || a === 'pgdn') { body.scrollBy({ top: (a === 'pgdn' ? 1 : -1) * body.clientHeight * 0.85, behavior: 'smooth' }); return; }
     if (a === 'prev') goItem(idx - 1);
     if (a === 'next') goItem(idx + 1);
     if (a === 'slow' || a === 'fast') { rate = Math.round(Math.max(0.5, Math.min(2, rate + (a === 'fast' ? 0.1 : -0.1))) * 10) / 10; store('nr-rate', rate); status(); if (playing) go(curP()); }
@@ -350,7 +420,7 @@
       else { playing = true; say('你好，我是' + voiceName().replace(/（.*/, '') + '，聽聽看喜不喜歡。', function () { pause(); }); }
       return;
     }
-    if (a === 'small' || a === 'large') { font = Math.max(16, Math.min(48, font + (a === 'large' ? 2 : -2))); store('nr-font', font); applyFont(); }
+    if (a === 'small' || a === 'large') { font = Math.max(16, Math.min(48, font + (a === 'large' ? 2 : -2))); store('nr-font', font); keepSpot(applyFont); }
     if (a === 'close') { pause(); frame.style.display = 'none'; }
   };
 
@@ -381,6 +451,9 @@
   } else {
     main.onclick = function () { begin(0); };
   }
+  col.appendChild(btn('只看不聽（閱讀模式）', '用閱讀模式打開，不朗讀', 'nr-sub', function () {
+    startBox.remove(); setMode('read', here && here.p < ch.paras.length ? here.p : 0);
+  }));
   if (last && last.title) {
     var lastUrl = all._last;
     col.appendChild(btn('回到上次聽的章節<br><small>' + last.title.replace(/</g, '&lt;') + '　第 ' + (last.p + 1) + ' 段</small>', '回到上次聽的章節：' + last.title, 'nr-sub', function () {

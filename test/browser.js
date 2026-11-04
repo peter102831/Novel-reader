@@ -35,7 +35,7 @@ const srv = http.createServer((req, res) => {
   await p.goto('http://127.0.0.1:8765/b/1.html');
   await p.addScriptTag({ url: 'http://127.0.0.1:8765/reader.js' });
   const f = p.frameLocator('#nr-frame');
-  await f.locator('#nr-start button').click();
+  await f.locator('#nr-start button').first().click();
   await p.waitForTimeout(6000);
   // Simulate: page goes to background and the next play() calls are refused twice.
   await p.evaluate(() => { window.__hid = true; window.__rejectLeft = 2; window.__rejAt = performance.now(); });
