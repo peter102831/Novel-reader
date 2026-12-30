@@ -189,12 +189,37 @@ async function synth(text, voice, rate) {
   return out;
 }
 
+// ---- clean reading page: the reader runs on this origin, so the novel site's ads never load ----
+const CLEAN_HOSTS = ['timotxt.com'];
+const PAGE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36';
+const allowedHost = h => CLEAN_HOSTS.some(d => h === d || h.endsWith('.' + d));
+const SHELL = '<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">' +
+  '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer">' +
+  '<title>小說朗讀</title><style>html,body{margin:0;height:100%;background:#111;color:#eee}</style></head>' +
+  '<body><script>window.__NR_SHELL=1</script><script src="/reader.js"></script></body></html>';
+const SHELL_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
+  "connect-src 'self'; media-src 'self' blob: data:; img-src 'self' data: blob:; frame-src 'self' about:; object-src 'none'; base-uri 'none'";
+
+async function fetchPage(u) {
+  let t;
+  try { t = new URL(u); } catch (e) { return new Response('bad url', { status: 400, headers: CORS }); }
+  if (!/^https?:$/.test(t.protocol) || !allowedHost(t.hostname)) return new Response('host not allowed', { status: 403, headers: CORS });
+  const r = await fetch(t.href, { headers: { 'User-Agent': PAGE_UA, Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'zh-TW,zh;q=0.9' }, redirect: 'follow' });
+  const ct = r.headers.get('content-type') || 'text/html';
+  if (!/html|text/i.test(ct)) return new Response('not a web page', { status: 415, headers: CORS });
+  const buf = await r.arrayBuffer();
+  if (buf.byteLength > 3000000) return new Response('page too large', { status: 413, headers: CORS });
+  return new Response(buf, { status: r.status, headers: Object.assign({ 'Content-Type': ct, 'Cache-Control': 'no-store', 'X-Final-Url': r.url }, CORS) });
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === 'OPTIONS') return new Response(null, { headers: CORS });
     const url = new URL(request.url);
     if (url.pathname === '/') return new Response('ok', { headers: CORS });
     if (url.pathname === '/reader.js') return new Response(CORE, { headers: Object.assign({ 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-store' }, CORS) });
+    if (url.pathname === '/read') return new Response(SHELL, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': SHELL_CSP, 'Referrer-Policy': 'no-referrer' } });
+    if (url.pathname === '/page') return fetchPage(url.searchParams.get('u') || '');
     if (url.pathname !== '/tts') return new Response('not found', { status: 404, headers: CORS });
     let p = Object.fromEntries(url.searchParams);
     if (request.method === 'POST') { try { p = Object.assign(p, await request.json()); } catch (e) {} }
