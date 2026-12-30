@@ -33,7 +33,7 @@ const srv = http.createServer((req, res) => {
     };
   });
   await p.goto('http://127.0.0.1:8765/b/1.html');
-  await p.addScriptTag({ url: 'http://127.0.0.1:8765/reader.js' });
+  await p.evaluate(u => { const s = document.createElement('script'); s.src = u; document.body.appendChild(s); }, 'http://127.0.0.1:8765/reader.js'); await p.waitForSelector('#nr-frame');
   const f = p.frameLocator('#nr-frame');
   await f.locator('#nr-start button').first().click();
   await p.waitForTimeout(6000);

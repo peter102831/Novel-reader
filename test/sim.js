@@ -11,7 +11,7 @@ w.Audio=function(){const a={paused:true,_u:{},getAttribute(k){return this._u[k]|
 w.SpeechSynthesisUtterance=function(t){this.text=t};
 w.speechSynthesis={getVoices:()=>[],cancel(){},speak(u){spoken.push(u.text);setTimeout(()=>u.onend&&u.onend(),0)}};
 w.Element.prototype.scrollIntoView=function(){};
-let opened=0;w.open=()=>{opened++;return null};
+w.__NR_NO_CLEAN=true;let opened=0;w.open=()=>{opened++;return null};
 w.eval(fs.readFileSync(require('path').join(__dirname,'..','reader.js'),'utf8'));
 const fd=w.document.getElementById('nr-frame').contentDocument;
 fd.defaultView.Element.prototype.scrollIntoView=function(){};

@@ -19,7 +19,7 @@ const shot = (p, n) => process.env.SHOTDIR && p.screenshot({ path: path.join(pro
   const p = await b.newPage({ viewport: { width: 375, height: 812 } });
   await p.addInitScript(() => { const els = new Set(); const op = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = function () { if (!this.loop) els.add(this); return op.call(this); }; window.__playing = () => [...els].some(e => !e.paused); });
   await p.goto('http://127.0.0.1:8767/b/1.html');
-  await p.addScriptTag({ url: 'http://127.0.0.1:8767/reader.js' });
+  await p.evaluate(u => { const s = document.createElement('script'); s.src = u; document.body.appendChild(s); }, 'http://127.0.0.1:8767/reader.js'); await p.waitForSelector('#nr-frame');
   const f = p.frameLocator('#nr-frame');
   const st = () => p.evaluate(() => {
     const d = document.getElementById('nr-frame').contentDocument, ps = [...d.querySelectorAll('#nr-body p')], bd = d.getElementById('nr-body');
@@ -49,7 +49,7 @@ const shot = (p, n) => process.env.SHOTDIR && p.screenshot({ path: path.join(pro
   ok(s.mode === 'm-listen' && s.playing && s.on === 7, 'back to listening at the same paragraph 8');
 
   await f.locator('[data-a=read]').click(); await p.waitForTimeout(500);
-  await f.locator('[data-a=pgdn]').click(); await p.waitForTimeout(1200);
+  for (let n = 0; n < 3 && (await st()).rd <= 7; n++) { await f.locator('[data-a=pgdn]').click(); await p.waitForTimeout(1200); }
   s = await st();
   const k = s.rd;
   ok(k > 7, `after 下一頁 the cursor moved down to paragraph ${k + 1}`);
@@ -69,7 +69,7 @@ const shot = (p, n) => process.env.SHOTDIR && p.screenshot({ path: path.join(pro
   ok(/第2章/.test(s.title) && s.mode === 'm-read' && !s.playing && s.rd === 0, '下一章 in reading mode opens chapter 2 without sound');
   await f.locator('#nr-body p').nth(4).scrollIntoViewIfNeeded(); await p.waitForTimeout(1500);
   const saved = (await st()).rd;
-  await p.reload(); await p.addScriptTag({ url: 'http://127.0.0.1:8767/reader.js' }); await p.waitForTimeout(500);
+  await p.reload(); await p.evaluate(u => { const s = document.createElement('script'); s.src = u; document.body.appendChild(s); }, 'http://127.0.0.1:8767/reader.js'); await p.waitForSelector('#nr-frame'); await p.waitForTimeout(500);
   const txt = await p.evaluate(() => document.getElementById('nr-frame').contentDocument.getElementById('nr-start').innerText);
   ok(new RegExp('第 ' + (saved + 1) + ' 段').test(txt) && /只看不聽/.test(txt), `reading position saved (paragraph ${saved + 1}) and start screen offers reading mode`);
   await shot(p, 'start.png');

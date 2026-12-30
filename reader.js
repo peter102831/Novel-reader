@@ -99,6 +99,47 @@
     '#nr-start button.nr-sub{min-height:0;padding:16px 12px;font-size:24px;background:#333;color:#fff;border:2px solid #ffd75e}' +
     '#nr-start button.nr-sub small{font-size:18px;color:#ddd}';
 
+  // ---------- wipe the novel site's page before building the UI ----------
+  // Ad scripts load before the bookmark and keep their own copy of window.open, so covering
+  // the page is not enough: they can lay an invisible layer on top, or open a pop-up on the
+  // window 'blur' that a tap inside our frame causes. So: take the chapter text first, then
+  // stop the site's timers, replace the whole document (document.open() also drops every
+  // listener on window and document), block new scripts with a CSP, and lock things down.
+  var first = extract(document, location.href);
+  var clean = first.paras.length > 0 && !window.__NR_NO_CLEAN;
+  var addEL = EventTarget.prototype.addEventListener;
+  function cleanPage() {
+    var t = setTimeout(function () {}, 0);
+    for (var i = 0; i <= t; i++) { clearTimeout(i); clearInterval(i); }
+    try { var r = requestAnimationFrame(function () {}); for (var j = 0; j <= r; j++) cancelAnimationFrame(j); } catch (e) {}
+    try { window.stop(); } catch (e) {}
+    var csp = "default-src 'self'; script-src 'none'; connect-src 'self' " + new URL(TTS_URL).origin +
+      "; media-src 'self' blob: data:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; form-action 'none'";
+    document.open();
+    document.write('<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">' +
+      '<meta http-equiv="Content-Security-Policy" content="' + csp + '">' +
+      '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">' +
+      '<title>' + first.title.replace(/[<&]/g, '') + '</title><style>html,body{margin:0;height:100%;background:#111}</style></head><body></body></html>');
+    document.close();
+  }
+  function lockDown() {
+    var targets = [window, document, document.documentElement, document.body];
+    EventTarget.prototype.addEventListener = function (type, fn, opt) {
+      if (targets.indexOf(this) >= 0) return;
+      return addEL.call(this, type, fn, opt);
+    };
+    ['onclick', 'onmousedown', 'onmouseup', 'ontouchstart', 'ontouchend', 'onpointerdown', 'onpointerup', 'onblur', 'onfocus',
+      'onfocusin', 'onfocusout', 'onbeforeunload', 'onunload', 'onpagehide', 'onvisibilitychange', 'onkeydown'].forEach(function (n) {
+      targets.forEach(function (t) { try { Object.defineProperty(t, n, { configurable: false, get: function () { return null; }, set: function () {} }); } catch (e) {} });
+    });
+    try { Object.defineProperty(window, 'open', { configurable: false, writable: false, value: function () { return null; } }); } catch (e) {}
+    // Anything the site's leftover code adds to the page (overlays, ad frames, scripts) is removed at once.
+    new MutationObserver(function (ms) {
+      ms.forEach(function (m) { m.addedNodes.forEach(function (n) { if (n !== frame && n.parentNode && n.parentNode !== frame) n.parentNode.removeChild(n); }); });
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  }
+  if (clean) cleanPage();
+
   // The UI lives in its own iframe: clicks inside it never reach the novel site's
   // page-wide click listeners, which is how its ad scripts open pop-ups.
   var frame = document.createElement('iframe');
@@ -302,7 +343,8 @@
     var it = ch.items[idx]; if (!it || idx === lastMarked) return; lastMarked = idx;
     var ps = paras();
     for (var i = 0; i < ps.length; i++) ps[i].className = (i >= it.p && i <= it.p2) ? 'on' : '';
-    if (ps[it.p]) ps[it.p].scrollIntoView({ block: 'center', behavior: 'smooth' });
+    // A paragraph taller than the screen is shown from its first line, not from its middle.
+    if (ps[it.p]) ps[it.p].scrollIntoView({ block: ps[it.p].offsetHeight > body.clientHeight * 0.8 ? 'start' : 'center', behavior: 'smooth' });
   }
 
   // ---------- reading progress (kept in this novel site's own storage) ----------
@@ -421,7 +463,7 @@
       return;
     }
     if (a === 'small' || a === 'large') { font = Math.max(16, Math.min(48, font + (a === 'large' ? 2 : -2))); store('nr-font', font); keepSpot(applyFont); }
-    if (a === 'close') { pause(); frame.style.display = 'none'; }
+    if (a === 'close') { pause(); if (clean) location.reload(); else frame.style.display = 'none'; }
   };
 
   window.__novelReader = { show: function () { frame.style.display = 'block'; } };
@@ -429,7 +471,7 @@
   var realOpen = window.open;
   try { window.open = function () { return frame.style.display === 'none' ? realOpen.apply(window, arguments) : null; }; } catch (e) {}
   applyFont();
-  ch = extract(document, location.href);
+  ch = first;
   if (!ch.paras.length) { top.textContent = '這個頁面找不到小說正文'; return; }
   render(); playBtn.textContent = '播放';
   audioFor(ch.items[0].t).catch(function () {});
@@ -466,4 +508,5 @@
     }));
   }
   if (here && here.p > 0) { idx = 0; while (idx < ch.items.length - 1 && ch.items[idx].p2 < here.p) idx++; lastMarked = -1; mark(); }
+  if (clean) lockDown();
 })();

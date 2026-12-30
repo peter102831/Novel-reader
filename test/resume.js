@@ -15,7 +15,7 @@ const srv = http.createServer((req, res) => {
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const frameText = p => p.evaluate(() => document.getElementById('nr-frame').contentDocument.body.innerText);
 const onPara = p => p.evaluate(() => [...document.getElementById('nr-frame').contentDocument.querySelectorAll('#nr-body p')].findIndex(x => x.className === 'on'));
-async function open(p, url) { await p.goto(url); await p.addScriptTag({ url: 'http://127.0.0.1:8766/reader.js' }); await p.waitForSelector('#nr-frame'); }
+async function open(p, url) { await p.goto(url); await p.evaluate(u => { const s = document.createElement('script'); s.src = u; document.body.appendChild(s); }, 'http://127.0.0.1:8766/reader.js'); await p.waitForSelector('#nr-frame'); await p.waitForSelector('#nr-frame'); }
 (async () => {
   const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
   const p = await b.newPage({ viewport: { width: 375, height: 812 } });
